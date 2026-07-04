@@ -14,7 +14,7 @@ export interface SearchStep {
 
 const DIFY_API_BASE = '/api/dify';
 const MAX_RETRIES = 2;
-const RETRY_DELAY_MS = 2000;
+const RETRY_DELAY_MS = 8000;
 
 async function fetchWithRetry(
   url: string,
@@ -24,21 +24,25 @@ async function fetchWithRetry(
   for (let i = 0; i <= retries; i++) {
     try {
       const res = await fetch(url, options);
-      // 502/504 可重试
+      if (res.ok) return res;
+      // 502/504 = Dify 内部 ArXiv 超时，等久一点重试
       if ((res.status === 502 || res.status === 504) && i < retries) {
-        await new Promise(r => setTimeout(r, RETRY_DELAY_MS * (i + 1)));
+        console.log(`Dify ${res.status}, retry ${i + 1}/${retries} after ${RETRY_DELAY_MS}ms...`);
+        await new Promise(r => setTimeout(r, RETRY_DELAY_MS));
         continue;
       }
-      return res;
+      const e = await res.json().catch(() => ({}));
+      throw new Error((e as { message?: string }).message || `API 错误: ${res.status}`);
     } catch (e) {
-      if (i < retries && !(options.signal as AbortSignal)?.aborted) {
-        await new Promise(r => setTimeout(r, RETRY_DELAY_MS * (i + 1)));
+      if (e instanceof Error && !e.message.startsWith('API 错误') && i < retries && !(options.signal as AbortSignal)?.aborted) {
+        console.log(`Network error, retry ${i + 1}/${retries}...`);
+        await new Promise(r => setTimeout(r, RETRY_DELAY_MS));
         continue;
       }
       throw e;
     }
   }
-  throw new Error('API 错误: 重试次数已用完');
+  throw new Error('API 错误: 多次重试后仍失败，请稍后重试');
 }
 
 export async function runWorkflowBlocking(
