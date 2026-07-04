@@ -13,13 +13,40 @@ export interface SearchStep {
 }
 
 const DIFY_API_BASE = '/api/dify';
+const MAX_RETRIES = 2;
+const RETRY_DELAY_MS = 2000;
+
+async function fetchWithRetry(
+  url: string,
+  options: RequestInit,
+  retries = MAX_RETRIES,
+): Promise<Response> {
+  for (let i = 0; i <= retries; i++) {
+    try {
+      const res = await fetch(url, options);
+      // 502/504 可重试
+      if ((res.status === 502 || res.status === 504) && i < retries) {
+        await new Promise(r => setTimeout(r, RETRY_DELAY_MS * (i + 1)));
+        continue;
+      }
+      return res;
+    } catch (e) {
+      if (i < retries && !(options.signal as AbortSignal)?.aborted) {
+        await new Promise(r => setTimeout(r, RETRY_DELAY_MS * (i + 1)));
+        continue;
+      }
+      throw e;
+    }
+  }
+  throw new Error('API 错误: 重试次数已用完');
+}
 
 export async function runWorkflowBlocking(
   apiKey: string,
   query: string,
   maxResults: number,
 ): Promise<string> {
-  const res = await fetch(`${DIFY_API_BASE}/workflows/run`, {
+  const res = await fetchWithRetry(`${DIFY_API_BASE}/workflows/run`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({

@@ -39,8 +39,22 @@ function App() {
     setElapsed(0);
     const timer = setInterval(() => setElapsed(++sec), 1000);
 
+<<<<<<< Updated upstream
     // 进度模拟：阻塞模式下 Dify 不返回节点进度，直接获取最终结果
     // 显示一个模拟的进度指示让用户知道正在工作
+=======
+    // AbortController for cancel support
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    const timer = setInterval(() => {
+      sec++;
+      setElapsed(sec);
+      if (sec >= 180) setShowTimeout(true);
+    }, 1000);
+
+    // 进度模拟
+>>>>>>> Stashed changes
     const simSteps: SearchStep[] = [
       { round: 1, label: '关键词优化（第1轮）', status: 'pending' },
       { round: 1, label: 'HTTP直连ArXiv（第1轮）', status: 'pending' },
@@ -151,6 +165,15 @@ function App() {
 
             {error && <div className="mb-6 p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">⚠️ {error}</div>}
 
+<<<<<<< Updated upstream
+=======
+            {loading && showTimeout && (
+              <div className="mb-6 p-4 rounded-xl bg-amber-50 border border-amber-300 text-amber-800 text-sm animate-pulse">
+                ⏳ 搜索已超过 3 分钟，请检查 API Key 是否正确，或者点击「取消」按钮重试。
+              </div>
+            )}
+
+>>>>>>> Stashed changes
             {loading && (
               <div className="mb-6 bg-white rounded-2xl shadow-lg p-6 border border-slate-200">
                 {/* 顶部：当前状态横幅 */}
