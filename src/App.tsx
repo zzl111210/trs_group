@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
@@ -26,6 +26,9 @@ function App() {
   const [steps, setSteps] = useState<SearchStep[]>([]);
   const [elapsed, setElapsed] = useState(0);
   const [history, setHistory] = useState<{ q: string; a: string; t: string }[]>([]);
+  const [copyText, setCopyText] = useState('复制结果');
+  const [showTimeout, setShowTimeout] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
 
   const saveKey = (k: string) => { setApiKey(k); localStorage.setItem('dify_api_key', k); };
 
@@ -34,13 +37,18 @@ function App() {
     if (!q) return setError('请输入论文查询需求');
     if (!apiKey.trim()) { setError('请先在设置中配置 Dify API Key'); setView('settings'); return; }
 
-    setLoading(true); setResult(''); setError(''); setSteps([]);
+    setLoading(true); setResult(''); setError(''); setSteps([]); setShowTimeout(false);
     let sec = 0;
     setElapsed(0);
-    const timer = setInterval(() => setElapsed(++sec), 1000);
+    const controller = new AbortController();
+    abortRef.current = controller;
 
-    // 进度模拟：阻塞模式下 Dify 不返回节点进度，直接获取最终结果
-    // 显示一个模拟的进度指示让用户知道正在工作
+    const timer = setInterval(() => {
+      sec++;
+      setElapsed(sec);
+      if (sec >= 180) setShowTimeout(true);
+    }, 1000);
+
     const simSteps: SearchStep[] = [
       { round: 1, label: '关键词优化（第1轮）', status: 'pending' },
       { round: 1, label: 'HTTP直连ArXiv（第1轮）', status: 'pending' },
@@ -53,46 +61,81 @@ function App() {
       { round: 0, label: '结果整理输出', status: 'pending' },
     ];
 
-    // 模拟进度逐步推进
     const advanceStep = (idx: number) => {
-      if (idx >= simSteps.length) return;
+      if (idx >= simSteps.length || controller.signal.aborted) return;
       simSteps[idx].status = 'active';
       setSteps([...simSteps]);
       setTimeout(() => {
-        simSteps[idx].status = 'completed';
-        setSteps([...simSteps]);
+        if (!controller.signal.aborted) {
+          simSteps[idx].status = 'completed';
+          setSteps([...simSteps]);
+        }
       }, 600);
     };
 
     let simIdx = 0;
     const simInterval = setInterval(() => {
-      if (simIdx < simSteps.length) advanceStep(simIdx++);
+      if (simIdx < simSteps.length && !controller.signal.aborted) advanceStep(simIdx++);
     }, 1500);
 
     try {
-      const r = await runWorkflowBlocking(apiKey, q, maxResults);
-      simSteps.forEach(s => s.status = 'completed');
-      setSteps([...simSteps]);
-      setResult(r);
-      setHistory(prev => [{ q, a: r, t: new Date().toLocaleString() }, ...prev.slice(0, 19)]);
+      const r = await runWorkflowBlocking(apiKey, q, maxResults, controller.signal);
+      if (!controller.signal.aborted) {
+        simSteps.forEach(s => s.status = 'completed');
+        setSteps([...simSteps]);
+        setResult(r);
+        setHistory(prev => [{ q, a: r, t: new Date().toLocaleString() }, ...prev.slice(0, 19)]);
+      }
     } catch (e) {
-      const msg = (e as Error).message || '';
-      if (msg.startsWith('RAW_RESPONSE:')) {
-        // 解析失败，展示原始响应
-        const raw = msg.replace('RAW_RESPONSE:', '');
-        try {
-          const preview = JSON.stringify(JSON.parse(raw), null, 2);
-          setResult('```json\n' + preview + '\n```\n\n> 未能自动解析结果，请复制以上 JSON 告知我');
-        } catch { setResult(raw); }
+      if ((e as Error).name === 'AbortError') {
+        setError('搜索已取消');
       } else {
-        setError(msg || '请求失败');
+        const msg = (e as Error).message || '';
+        if (msg.startsWith('RAW_RESPONSE:')) {
+          const raw = msg.replace('RAW_RESPONSE:', '');
+          try {
+            const preview = JSON.stringify(JSON.parse(raw), null, 2);
+            setResult('```json\n' + preview + '\n```\n\n> 未能自动解析结果，请复制以上 JSON 告知我');
+          } catch { setResult(raw); }
+        } else {
+          setError(msg || '请求失败');
+        }
       }
     }
 
     clearInterval(simInterval);
     clearInterval(timer);
     setLoading(false);
+    abortRef.current = null;
   }, [query, maxResults, apiKey]);
+
+  const cancelSearch = () => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+    }
+  };
+
+  const copyResult = async () => {
+    try {
+      await navigator.clipboard.writeText(result);
+      setCopyText('已复制!');
+      setTimeout(() => setCopyText('复制结果'), 2000);
+    } catch {
+      setCopyText('复制失败');
+      setTimeout(() => setCopyText('复制结果'), 2000);
+    }
+  };
+
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        if (!loading && query.trim()) handleSearch();
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [loading, query, handleSearch]);
 
   const completedRounds = new Set(steps.filter(s => s.status === 'completed' && s.round > 0).map(s => s.round));
 
@@ -141,19 +184,32 @@ function App() {
                 </div>
               </div>
               <div className="mt-4 flex items-center justify-between">
-                <span className="text-xs text-slate-400">最多 3 轮迭代优化搜索关键词</span>
-                <button onClick={handleSearch} disabled={loading || !query.trim()}
-                  className="px-8 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 text-white font-semibold shadow-lg hover:shadow-xl disabled:opacity-50 transition-all flex items-center gap-2">
-                  {loading ? <><svg className="animate-spin h-4 w-4" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" /></svg>搜索中...</> : <>🔍 开始查询</>}
-                </button>
+                <span className="text-xs text-slate-400">Ctrl+Enter 快速搜索 · 最多 3 轮迭代</span>
+                <div className="flex gap-3">
+                  {loading && (
+                    <button onClick={cancelSearch}
+                      className="px-6 py-2.5 rounded-xl bg-red-500 text-white font-semibold shadow-lg hover:bg-red-600 transition-all flex items-center gap-2">
+                      ⏹ 取消
+                    </button>
+                  )}
+                  <button onClick={handleSearch} disabled={loading || !query.trim()}
+                    className="px-8 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 text-white font-semibold shadow-lg hover:shadow-xl disabled:opacity-50 transition-all flex items-center gap-2">
+                    {loading ? <><svg className="animate-spin h-4 w-4" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" /></svg>搜索中...</> : <>🔍 开始查询</>}
+                  </button>
+                </div>
               </div>
             </div>
 
             {error && <div className="mb-6 p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">⚠️ {error}</div>}
 
+            {loading && showTimeout && (
+              <div className="mb-6 p-4 rounded-xl bg-amber-50 border border-amber-300 text-amber-800 text-sm animate-pulse">
+                ⏳ 搜索已超过 3 分钟，请检查 API Key 是否正确，或者点击「取消」按钮重试。
+              </div>
+            )}
+
             {loading && (
               <div className="mb-6 bg-white rounded-2xl shadow-lg p-6 border border-slate-200">
-                {/* 顶部：当前状态横幅 */}
                 {(() => {
                   const activeStep = steps.find(s => s.status === 'active');
                   const activeRound = activeStep?.round || 1;
@@ -181,7 +237,6 @@ function App() {
                           <div className="text-xs text-blue-400">已用时</div>
                         </div>
                       </div>
-                      {/* 进度条 */}
                       <div className="w-full bg-blue-200 rounded-full h-2 overflow-hidden">
                         <div className="h-full bg-gradient-to-r from-blue-500 to-cyan-500 rounded-full transition-all duration-500" style={{ width: `${pct}%` }} />
                       </div>
@@ -190,7 +245,6 @@ function App() {
                   );
                 })()}
 
-                {/* 各轮详情 */}
                 <div className="space-y-2">
                   {[1, 2, 3].map(round => {
                     const rs = steps.filter(s => s.round === round);
@@ -198,7 +252,6 @@ function App() {
                     const active = rs.some(s => s.status === 'active');
                     const done = rs.every(s => s.status === 'completed');
 
-                    // 第2、3轮还没开始时隐藏
                     if (round > 1 && rs.every(s => s.status === 'pending')) {
                       return (
                         <div key={round} className="flex items-center gap-3 py-2 opacity-30">
@@ -210,7 +263,6 @@ function App() {
 
                     return (
                       <div key={round}>
-                        {/* 轮次标题 */}
                         <div className="flex items-center gap-2 mb-1.5">
                           <span className={`w-7 h-7 rounded-full text-white flex items-center justify-center text-sm font-bold shadow-sm ${done ? 'bg-emerald-500' : active ? 'bg-blue-500 animate-pulse shadow-blue-200' : 'bg-slate-400'}`}>
                             {done ? '✓' : round}
@@ -221,8 +273,6 @@ function App() {
                           {active && <span className="text-xs bg-blue-500 text-white px-1.5 py-0.5 rounded-full animate-pulse">进行中</span>}
                           {done && <span className="text-xs bg-emerald-500 text-white px-1.5 py-0.5 rounded-full">✓ 完成</span>}
                         </div>
-
-                        {/* 步骤流水线 */}
                         <div className="flex items-center gap-0.5 ml-1 pl-9">
                           {rs.map((s, i) => {
                             const isActive = s.status === 'active';
@@ -247,7 +297,6 @@ function App() {
                   })}
                 </div>
 
-                {/* 最终整理 */}
                 {steps.find(s => s.round === 0) && (
                   <div className="mt-3 pt-3 border-t border-slate-100">
                     {(() => {
@@ -275,6 +324,9 @@ function App() {
                 </div>
                 <div className="markdown-body"><ReactMarkdown remarkPlugins={[remarkGfm]}>{result}</ReactMarkdown></div>
                 <div className="mt-4 flex gap-3">
+                  <button onClick={copyResult} className={`px-4 py-2 rounded-xl text-sm font-medium transition-all ${copyText === '已复制!' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
+                    {copyText === '已复制!' ? '✅ 已复制' : '📋 ' + copyText}
+                  </button>
                   <button onClick={() => { setResult(''); setSteps([]); }} className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-sm hover:bg-slate-200">清除</button>
                   <button onClick={handleSearch} className="px-4 py-2 rounded-xl bg-blue-50 text-blue-700 text-sm hover:bg-blue-100">重新查询</button>
                 </div>

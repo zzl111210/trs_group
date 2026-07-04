@@ -10,6 +10,7 @@ export default defineConfig({
         target: 'https://api.dify.ai',
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api\/dify/, '/v1'),
+        timeout: 300000,
       },
     },
   },

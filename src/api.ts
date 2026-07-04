@@ -13,13 +13,44 @@ export interface SearchStep {
 }
 
 const DIFY_API_BASE = '/api/dify';
+const MAX_RETRIES = 2;
+const RETRY_DELAY_MS = 8000;
+
+async function fetchWithRetry(
+  url: string,
+  options: RequestInit,
+  retries = MAX_RETRIES,
+): Promise<Response> {
+  for (let i = 0; i <= retries; i++) {
+    try {
+      const res = await fetch(url, options);
+      if (res.ok) return res;
+      // 502/504 = Dify 内部 ArXiv 超时，等久一点重试
+      if ((res.status === 502 || res.status === 504) && i < retries) {
+        console.log(`Dify ${res.status}, retry ${i + 1}/${retries} after ${RETRY_DELAY_MS}ms...`);
+        await new Promise(r => setTimeout(r, RETRY_DELAY_MS));
+        continue;
+      }
+      const e = await res.json().catch(() => ({}));
+      throw new Error((e as { message?: string }).message || `API 错误: ${res.status}`);
+    } catch (e) {
+      if (e instanceof Error && !e.message.startsWith('API 错误') && i < retries && !(options.signal as AbortSignal)?.aborted) {
+        console.log(`Network error, retry ${i + 1}/${retries}...`);
+        await new Promise(r => setTimeout(r, RETRY_DELAY_MS));
+        continue;
+      }
+      throw e;
+    }
+  }
+  throw new Error('API 错误: 多次重试后仍失败，请稍后重试');
+}
 
 export async function runWorkflowBlocking(
   apiKey: string,
   query: string,
   maxResults: number,
 ): Promise<string> {
-  const res = await fetch(`${DIFY_API_BASE}/workflows/run`, {
+  const res = await fetchWithRetry(`${DIFY_API_BASE}/workflows/run`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
