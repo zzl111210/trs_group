@@ -45,6 +45,7 @@ export async function runWorkflowBlocking(
   apiKey: string,
   query: string,
   maxResults: number,
+  signal?: AbortSignal,
 ): Promise<string> {
   const res = await fetchWithRetry(`${DIFY_API_BASE}/workflows/run`, {
     method: 'POST',
@@ -54,6 +55,7 @@ export async function runWorkflowBlocking(
       response_mode: 'blocking',
       user: `user-${Date.now()}`,
     }),
+    signal,
   });
   if (!res.ok) {
     const e = await res.json().catch(() => ({}));

@@ -9,7 +9,7 @@ const QUICK_EXAMPLES = [
 ];
 
 function App() {
-  const [view, setView] = useState<'search' | 'settings' | 'bookmarks'>('search');
+  const [view, setView] = useState<'search' | 'settings'>('search');
   const [apiKey, setApiKey] = useState(() => localStorage.getItem('dify_api_key') || '');
   const [query, setQuery] = useState('');
   const [maxResults, setMaxResults] = useState(5);
@@ -25,8 +25,11 @@ function App() {
 
   const [dark, setDark] = useState(() => localStorage.getItem('theme') === 'dark');
   const [selectedIdx, setSelectedIdx] = useState(-1);
+  const [searchHistory, setSearchHistory] = useState<{q:string;a:string}[]>([]);
+  const [showHistory, setShowHistory] = useState(false);
+  const [showBm, setShowBm] = useState(false);
   const [pBookmarks, setPBookmarks] = useState<Set<string>>(() => { try { return new Set(JSON.parse(localStorage.getItem('pbm_ids') || '[]')); } catch { return new Set(); } });
-  const [pbmData, setPbmData] = useState<Record<string, { label: string; q: string; t: string }>>(() => { try { return JSON.parse(localStorage.getItem('pbm_data') || '{}'); } catch { return {}; } });
+  const [pbmData, setPbmData] = useState<Record<string, { label: string; q: string; t: string; text: string }>>(() => { try { return JSON.parse(localStorage.getItem('pbm_data') || '{}'); } catch { return {}; } });
 
   const saveKey = (k: string) => { setApiKey(k); localStorage.setItem('dify_api_key', k); };
   useEffect(() => { document.documentElement.classList.toggle('dark', dark); localStorage.setItem('theme', dark ? 'dark' : 'light'); }, [dark]);
@@ -50,7 +53,7 @@ function App() {
         setPbmData(p => { const d = { ...p }; delete d[id]; localStorage.setItem('pbm_data', JSON.stringify(d)); return d; });
       } else {
         n.add(id);
-        setPbmData(p => { const d = { ...p, [id]: { label, q: query, t: new Date().toLocaleString() } }; localStorage.setItem('pbm_data', JSON.stringify(d)); return d; });
+        setPbmData(p => { const d = { ...p, [id]: { label, q: query, t: new Date().toLocaleString(), text: result } }; localStorage.setItem('pbm_data', JSON.stringify(d)); return d; });
       }
       localStorage.setItem('pbm_ids', JSON.stringify([...n]));
       return n;
@@ -81,8 +84,8 @@ function App() {
   const removeHistory = (i: number) => setHistory(prev => prev.filter((_, j) => j !== i));
   const clearHistory = () => setHistory([]);
 
-  const handleSearch = useCallback(async () => {
-    const q = query.trim();
+  const doSearch = async (qOverride?: string) => {
+    const q = (qOverride || query).trim();
     if (!q) return setError('请输入论文查询需求');
     if (!apiKey.trim()) { setError('请先在设置中配置 Dify API Key'); setView('settings'); return; }
 
@@ -119,6 +122,7 @@ function App() {
         simSteps.forEach(s => s.status = 'completed'); setSteps([...simSteps]);
         setResult(r);
         setHistory(prev => [{ q, a: r, t: new Date().toLocaleString() }, ...prev.slice(0, 19)]);
+        setSearchHistory(prev => { const n = [{q, a: r}, ...prev.filter(x => x.q !== q)]; return n.slice(0, 20); });
       }
     } catch (e) {
       if ((e as Error).name === 'AbortError') { setError('搜索已取消'); }
@@ -133,7 +137,9 @@ function App() {
     }
     clearInterval(simInterval); clearInterval(timer);
     setLoading(false); abortRef.current = null;
-  }, [query, maxResults, apiKey]);
+  };
+
+  const handleSearch = useCallback(() => doSearch(), [query, maxResults, apiKey]);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -142,6 +148,17 @@ function App() {
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
   }, [loading, query, handleSearch]);
+
+  useEffect(() => {
+    if (!showHistory && !showBm) return;
+    const close = (e: MouseEvent) => {
+      const t = e.target as HTMLElement;
+      if (!t.closest('.history-dropdown')) setShowHistory(false);
+      if (!t.closest('.history-dropdown')) setShowBm(false);
+    };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [showHistory, showBm]);
 
   const dc = (light: string, darkClass: string) => dark ? darkClass : light;
 
@@ -155,27 +172,40 @@ function App() {
           </div>
           <div className="flex items-center gap-2">
             <button onClick={() => setDark(!dark)} className={'p-2 rounded-lg text-sm ' + dc('bg-slate-100 text-slate-600 hover:bg-slate-200', 'bg-slate-700 text-yellow-400 hover:bg-slate-600')}>{dark ? '☀️' : '🌙'}</button>
-            {pBookmarks.size > 0 && <button onClick={() => setView(view === 'bookmarks' ? 'search' : 'bookmarks')} className={'px-3 py-1.5 rounded-lg text-sm font-medium ' + dc('bg-slate-100 text-slate-700 hover:bg-slate-200', 'bg-slate-700 text-slate-300 hover:bg-slate-600')}>⭐ {pBookmarks.size}</button>}
+            {/* Bookmarks dropdown */}
+            <div className="relative history-dropdown">
+              <button onMouseDown={(e) => { e.stopPropagation(); setShowBm(!showBm); setShowHistory(false); }} className={'px-3 py-1.5 rounded-lg text-sm font-medium ' + (pBookmarks.size > 0 ? (dark ? 'bg-slate-700 text-slate-300 hover:bg-slate-600' : 'bg-slate-100 text-slate-700 hover:bg-slate-200') : (dark ? 'bg-slate-700/50 text-slate-500' : 'bg-slate-100/50 text-slate-400'))}>⭐ {pBookmarks.size || ''}</button>
+              {showBm && (
+                <div onMouseDown={(e) => e.stopPropagation()} className={'absolute right-0 top-full mt-2 w-72 rounded-xl shadow-xl border z-50 max-h-80 overflow-y-auto ' + dc('bg-white border-slate-200', 'bg-slate-800 border-slate-700')}>
+                  <div className={'px-3 py-2 text-xs font-medium border-b flex justify-between items-center ' + dc('text-slate-500 border-slate-100', 'text-slate-400 border-slate-700')}>收藏的论文</div>
+                  {pBookmarks.size === 0 ? <div className={'px-3 py-4 text-xs text-center ' + dc('text-slate-400', 'text-slate-500')}>暂无收藏</div> : [...pBookmarks].map(id => { const d = pbmData[id]; if (!d) return null; return (
+                    <div key={id} className={'flex items-center gap-2 px-3 py-2 border-b last:border-0 ' + dc('border-slate-50 hover:bg-blue-50', 'border-slate-800 hover:bg-slate-700')}>
+                      <button onClick={() => { setQuery(d.q); setResult(d.text); setShowBm(false); }} className="flex-1 text-left min-w-0"><div className={'text-xs truncate ' + dc('text-slate-700', 'text-slate-300')}>{d.label}</div><div className={'text-[10px] ' + dc('text-slate-400', 'text-slate-500')}>{d.t}</div></button>
+                      <button onClick={() => toggleBm(id, d.label)} className={'text-xs shrink-0 px-1 py-0.5 rounded ' + dc('text-slate-400 hover:text-red-500 hover:bg-red-50', 'text-slate-400 hover:text-red-400 hover:bg-slate-600')}>✕</button>
+                    </div>
+                  );})}
+                </div>
+              )}
+            </div>
+            {/* Search history dropdown */}
+            <div className="relative history-dropdown">
+              <button onMouseDown={(e) => { e.stopPropagation(); setShowHistory(!showHistory); setShowBm(false); }} className={'px-3 py-1.5 rounded-lg text-sm font-medium ' + dc('bg-slate-100 text-slate-700 hover:bg-slate-200', 'bg-slate-700 text-slate-300 hover:bg-slate-600')}>📜</button>
+              {showHistory && (
+                <div onMouseDown={(e) => e.stopPropagation()} className={'absolute right-0 top-full mt-2 w-64 rounded-xl shadow-xl border z-50 max-h-60 overflow-y-auto ' + dc('bg-white border-slate-200', 'bg-slate-800 border-slate-700')}>
+                  <div className={'px-3 py-2 text-xs font-medium border-b ' + dc('text-slate-500 border-slate-100', 'text-slate-400 border-slate-700')}>搜索历史（刷新后清空）</div>
+                  {searchHistory.length === 0 ? <div className={'px-3 py-4 text-xs text-center ' + dc('text-slate-400', 'text-slate-500')}>暂无记录</div> : searchHistory.map((h, i) =>
+                    <button key={i} onClick={() => { setQuery(h.q); setResult(h.a); setShowHistory(false); }} className={'w-full text-left px-3 py-2 text-sm truncate ' + dc('hover:bg-blue-50 border-b border-slate-50 last:border-0', 'hover:bg-slate-700 text-slate-300 border-slate-800 last:border-0')}>{h.q}</button>
+                  )}
+                </div>
+              )}
+            </div>
             <button onClick={() => setView(view === 'settings' ? 'search' : 'settings')} className={'px-3 py-1.5 rounded-lg text-sm font-medium ' + dc('bg-slate-100 text-slate-700 hover:bg-slate-200', 'bg-slate-700 text-slate-300 hover:bg-slate-600')}>{view === 'settings' ? '← 返回' : '⚙️ 设置'}</button>
           </div>
         </div>
       </header>
 
       <main className="max-w-5xl mx-auto px-4 py-6">
-        {view === 'bookmarks' && (
-          <div className={'mb-6 rounded-2xl shadow-lg p-6 border ' + dc('bg-white border-slate-200', 'bg-slate-800 border-slate-700')}>
-            <div className="flex justify-between items-center mb-4"><h2 className={'text-lg font-bold ' + dc('text-slate-800', 'text-white')}>⭐ 收藏论文</h2><button onClick={() => setView('search')} className={'text-sm ' + dc('text-slate-500', 'text-slate-400')}>← 返回搜索</button></div>
-            {pBookmarks.size === 0 ? <p className={'text-sm ' + dc('text-slate-500', 'text-slate-400')}>暂无收藏</p> : (
-              <div className="space-y-2 max-h-[60vh] overflow-y-auto">
-                {[...pBookmarks].map(id => { const d = pbmData[id]; if (!d) return null; return (
-                  <div key={id} className={'p-3 rounded-xl border ' + dc('bg-slate-50 border-slate-200', 'bg-slate-700/50 border-slate-600')}>
-                    <div className="flex justify-between items-start gap-2">
-                      <button onClick={() => { setQuery(d.q); setView('search'); }} className="flex-1 text-left min-w-0"><span className={'text-sm font-medium truncate block ' + dc('text-slate-700', 'text-slate-200')}>{d.label}</span><span className={'text-xs ' + dc('text-slate-400', 'text-slate-500')}>{d.t} · {d.q}</span></button>
-                      <button onClick={() => toggleBm(id, d.label)} className={'text-xs shrink-0 px-2 py-1 rounded-lg ' + dc('text-slate-400 hover:text-red-500 hover:bg-red-50', 'text-slate-400 hover:text-red-400 hover:bg-slate-600')}>✕</button>
-                    </div></div>);
-                })}
-              </div>)}
-          </div>)}
+
 
         {view === 'settings' && (
           <div className="max-w-lg mx-auto"><div className={'rounded-2xl shadow-lg p-6 border ' + dc('bg-white border-slate-200', 'bg-slate-800 border-slate-700')}>
