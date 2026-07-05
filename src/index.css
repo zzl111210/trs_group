@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   --color-primary: #1e40af;
   --color-primary-light: #3b82f6;
@@ -9,102 +11,36 @@
   --color-surface-dark: #0f172a;
 }
 
-/* Markdown 渲染样式 */
 .markdown-body {
   font-size: 15px;
   line-height: 1.75;
   word-wrap: break-word;
 }
-
-.markdown-body h1,
-.markdown-body h2,
-.markdown-body h3 {
-  margin-top: 1.5em;
-  margin-bottom: 0.75em;
-  font-weight: 600;
-  color: #1e293b;
-}
-
+.markdown-body h1, .markdown-body h2, .markdown-body h3 { margin-top: 1.5em; margin-bottom: 0.75em; font-weight: 600; color: #1e293b; }
 .markdown-body h1 { font-size: 1.5em; }
 .markdown-body h2 { font-size: 1.25em; }
 .markdown-body h3 { font-size: 1.1em; }
+.markdown-body p { margin-bottom: 1em; }
+.markdown-body table { width: 100%; border-collapse: collapse; margin-bottom: 1em; }
+.markdown-body th, .markdown-body td { border: 1px solid #e2e8f0; padding: 8px 12px; text-align: left; }
+.markdown-body th { background-color: #f1f5f9; font-weight: 600; }
+.markdown-body a { color: #3b82f6; text-decoration: none; }
+.markdown-body a:hover { text-decoration: underline; }
+.markdown-body hr { border: none; border-top: 2px solid #e2e8f0; margin: 1.5em 0; }
+.markdown-body strong { font-weight: 600; color: #0f172a; }
+.markdown-body code { background-color: #f1f5f9; padding: 2px 6px; border-radius: 4px; font-size: 0.9em; }
+.markdown-body blockquote { border-left: 4px solid #3b82f6; padding-left: 1em; margin-left: 0; color: #64748b; }
 
-.markdown-body p {
-  margin-bottom: 1em;
-}
+.dark .markdown-body h1, .dark .markdown-body h2, .dark .markdown-body h3 { color: #e2e8f0; }
+.dark .markdown-body strong { color: #f1f5f9; }
+.dark .markdown-body th, .dark .markdown-body td { border-color: #334155; }
+.dark .markdown-body th { background-color: #1e293b; }
+.dark .markdown-body code { background-color: #334155; color: #e2e8f0; }
+.dark .markdown-body blockquote { border-left-color: #6366f1; color: #94a3b8; }
+.dark .markdown-body a { color: #818cf8; }
+.dark .markdown-body hr { border-top-color: #334155; }
 
-.markdown-body table {
-  width: 100%;
-  border-collapse: collapse;
-  margin-bottom: 1em;
-}
-
-.markdown-body th,
-.markdown-body td {
-  border: 1px solid #e2e8f0;
-  padding: 8px 12px;
-  text-align: left;
-}
-
-.markdown-body th {
-  background-color: #f1f5f9;
-  font-weight: 600;
-}
-
-.markdown-body a {
-  color: #3b82f6;
-  text-decoration: none;
-}
-
-.markdown-body a:hover {
-  text-decoration: underline;
-}
-
-.markdown-body hr {
-  border: none;
-  border-top: 2px solid #e2e8f0;
-  margin: 1.5em 0;
-}
-
-.markdown-body strong {
-  font-weight: 600;
-  color: #0f172a;
-}
-
-.markdown-body code {
-  background-color: #f1f5f9;
-  padding: 2px 6px;
-  border-radius: 4px;
-  font-size: 0.9em;
-}
-
-.markdown-body blockquote {
-  border-left: 4px solid #3b82f6;
-  padding-left: 1em;
-  margin-left: 0;
-  color: #64748b;
-}
-
-/* 步骤指示器动画 */
-@keyframes pulse-ring {
-  0% { transform: scale(0.8); opacity: 1; }
-  100% { transform: scale(1.4); opacity: 0; }
-}
-
-@keyframes float {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-6px); }
-}
-
-.animate-float {
-  animation: float 3s ease-in-out infinite;
-}
-
-.animate-pulse-ring {
-  animation: pulse-ring 1.5s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
-}
-
-/* 搜索框焦点动画 */
-.search-input:focus {
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.3);
-}
+@keyframes pulse-ring { 0% { transform: scale(0.8); opacity: 1; } 100% { transform: scale(1.4); opacity: 0; } }
+@keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+.animate-float { animation: float 3s ease-in-out infinite; }
+.animate-pulse-ring { animation: pulse-ring 1.5s cubic-bezier(0.215, 0.61, 0.355, 1) infinite; }
